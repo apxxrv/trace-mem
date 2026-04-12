@@ -19,12 +19,13 @@ export function saveMemory(input: StoreMemoryInput, embedding: Buffer): string {
   const id = 'mem_' + randomUUID().slice(0, 8);
   db.prepare(`
     INSERT INTO memories
-    (id, timestamp, type, content, embedding, tags, project, layer1_refs, supersedes, created_by)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    (id, timestamp, type, content, embedding, tags, project, layer1_refs, files_touched, supersedes, created_by)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     id, new Date().toISOString(), input.type, input.content,
     embedding, JSON.stringify(input.tags || []),
     input.project, JSON.stringify(input.layer1_refs || []),
+    JSON.stringify(input.files_touched || []),
     input.supersedes || null, input.created_by || 'auto'
   );
   db.prepare(`
@@ -54,10 +55,8 @@ export function getMemoriesByIds(ids: string[]): MemoryEntry[] {
 
 // Keyword search using SQLite FTS5 — runs in parallel with cosine similarity as a fallback.
 // Good for exact keyword queries like 'fp16 weights' where semantic search may miss.
+// Caller is responsible for passing a safe query string (e.g. terms joined with ' OR ').
 export function ftsSearch(query: string, project: string, limit = 5): MemoryEntry[] {
-  // Wrap in double quotes to treat as phrase search and avoid FTS5 operator parsing
-  // (e.g. '-' is negation, 'AND/OR/NOT' are operators — quoting escapes all of these)
-  const safeQuery = `"${query.replace(/"/g, '')}"`;
   return db.prepare(`
     SELECT m.* FROM memories m
     JOIN memories_fts f ON m.rowid = f.rowid
@@ -65,7 +64,7 @@ export function ftsSearch(query: string, project: string, limit = 5): MemoryEntr
     AND m.project = ?
     AND m.id NOT IN (SELECT supersedes FROM memories WHERE supersedes IS NOT NULL)
     LIMIT ?
-  `).all(safeQuery, project, limit) as MemoryEntry[];
+  `).all(query, project, limit) as MemoryEntry[];
 }
 
 // Returns the checkpoint for a session — the UUID of the last processed message.

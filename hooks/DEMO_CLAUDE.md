@@ -15,17 +15,36 @@ This injects relevant memories from past sessions into your context.
 ---
 
 ## During a session
-Before trying an approach you are unsure about, call trace_query first.
+Call trace_query when ANY of these are true:
+- You are about to suggest an implementation approach or fix
+- The user mentions a feature, bug, or component by name
+- The user uses phrases like "remember", "last time", "we tried", "again", "still"
+- You are unsure whether something has been attempted before
+- You are about to recommend a library, model, or tool
+
+Do NOT call trace_query for:
+- Explaining syntax or language features
+- Reading or summarizing existing code
+- Writing boilerplate (tests, types, imports)
+
+Example:
 ```
-trace_query({ query: "have we tried X before", project: "<project-name>" })
+trace_query({ query: "LoRA weight loading approach", project: "<project-name>" })
 ```
 
 ---
 
 ## When wrapping up a topic
-When a problem is resolved, a decision is made, or you are moving on to something new:
+Trigger a wrap-up when ANY of these happen:
+- The user confirms something worked ("works", "done", "ok let's move on")
+- The user introduces a NEW problem or topic — wrap the previous one before engaging the new one
+- A decision was made and the conversation moved past it
 
-1. Write this line in your response:
+Do NOT trigger on:
+- Your own summary at the end of a fix ("here's what I did") — wait for user reaction
+- Mid-debugging (the problem isn't resolved yet)
+
+1. Write this line in your response (BEFORE addressing the new topic):
    `[trace] wrapping up: <one sentence summary of what was just resolved>`
 
 2. Then immediately call trace_process:
@@ -54,7 +73,7 @@ Example:
 ---
 
 ## Rules
-- NEVER suggest anything stored as a dead_end unless the user explicitly asks
 - ALWAYS call trace_load_context at session start — no exceptions
-- Call trace_query before suggesting an approach involving past work
+- NEVER suggest anything stored as a dead_end unless the user explicitly asks to retry it
+- If trace context contains a dead_end relevant to what you were about to suggest, say so before giving your answer
 - Write [trace] wrapping up when moving on — this is how memories get saved

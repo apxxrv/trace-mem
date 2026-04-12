@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { initDB, saveMemory, getStatus } from './store.js';
 import { retrieve } from './retrieval.js';
 import { embed } from './embedder.js';
-import { processSession, checkInactivity } from './process-session.js';
+import { processSession, checkInactivity, checkMessageCount } from './process-session.js';
 
 const server = new McpServer({ name: 'trace', version: '0.1.0' });
 
@@ -16,6 +16,7 @@ initDB(process.env.TRACE_DB_PATH ?? './trace.db');
 const PROJECT_PATH = process.env.TRACE_PROJECT_PATH ?? process.cwd();
 const PROJECT = process.env.TRACE_PROJECT ?? 'default';
 setInterval(() => checkInactivity(PROJECT_PATH, PROJECT), 30 * 60 * 1000);
+setInterval(() => checkMessageCount(PROJECT_PATH, PROJECT), 5 * 60 * 1000);
 
 // Session start tool — called automatically by the agent at the beginning of every session.
 // Injects the most relevant past memories into context before the agent answers.

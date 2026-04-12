@@ -149,3 +149,6 @@ What stays: extraction.ts, retrieval.ts, store.ts, trace_load_context, trace_que
 What needs to be added: a JSONL reader + a Claude Code session-end hook that triggers it.
 
 One thing to verify — Claude Code has a PostSession hook that fires when a session ends. That's the trigger point. Want me to check what hooks Claude Code exposes and then build the JSONL reader?
+
+
+hook to tell claude that also write a level (1-5), to tell how much it is important

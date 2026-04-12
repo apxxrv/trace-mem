@@ -13,8 +13,15 @@ export async function retrieve(query: string, project: string): Promise<MemoryCh
 
   // Step 2: cosine similarity against every stored memory vector
   const allEmbeddings = getAllEmbeddings(project);
-  const scored = allEmbeddings
-    .map(({ id, embedding }) => ({ id, score: cosine(queryVec, bufferToFloats(embedding)) }))
+  const allScored = allEmbeddings
+    .map(({ id, embedding }) => ({ id, score: cosine(queryVec, bufferToFloats(embedding)) }));
+
+  // Debug — log every score so we can see what Voyage-3 actually returns
+  console.error('[trace:debug] cosine scores:');
+  allScored.forEach(({ id, score }) => console.error(`  ${id}: ${score.toFixed(4)}`));
+  console.error(`[trace:debug] NOISE_FLOOR: ${NOISE_FLOOR}`);
+
+  const scored = allScored
     .filter(x => x.score >= NOISE_FLOOR)
     .sort((a, b) => b.score - a.score)
     .slice(0, TOP_K);
@@ -43,6 +50,7 @@ export async function retrieve(query: string, project: string): Promise<MemoryCh
       type: e.type,
       content: e.content,
       tags: JSON.parse(e.tags),
+      files_touched: JSON.parse(e.files_touched || '[]'),
       timestamp: e.timestamp,
       similarity: scoreMap.get(e.id) ?? 0.5, // FTS-only hits get neutral score
     }))
