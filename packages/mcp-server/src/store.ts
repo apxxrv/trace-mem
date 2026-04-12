@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3';
 import { randomUUID } from 'crypto';
-import { CREATE_TABLE_SQL, MemoryEntry, StoreMemoryInput } from './schema.js';
+import { CREATE_TABLE_SQL, CheckpointEntry, MemoryEntry, StoreMemoryInput } from './schema.js';
 
 let db: Database.Database;
 
@@ -66,6 +66,24 @@ export function ftsSearch(query: string, project: string, limit = 5): MemoryEntr
     AND m.id NOT IN (SELECT supersedes FROM memories WHERE supersedes IS NOT NULL)
     LIMIT ?
   `).all(safeQuery, project, limit) as MemoryEntry[];
+}
+
+// Returns the checkpoint for a session — the UUID of the last processed message.
+// Returns null if this session has never been processed before.
+export function getCheckpoint(sessionId: string): CheckpointEntry | null {
+  return db.prepare(
+    `SELECT * FROM checkpoints WHERE session_id = ?`
+  ).get(sessionId) as CheckpointEntry | null;
+}
+
+// Saves or updates the checkpoint for a session after extraction completes.
+// Next run will start from this UUID onward — never re-processes old messages.
+export function setCheckpoint(sessionId: string, project: string, lastUuid: string): void {
+  db.prepare(`
+    INSERT INTO checkpoints (session_id, project, last_uuid, updated_at)
+    VALUES (?, ?, ?, ?)
+    ON CONFLICT(session_id) DO UPDATE SET last_uuid = excluded.last_uuid, updated_at = excluded.updated_at
+  `).run(sessionId, project, lastUuid, new Date().toISOString());
 }
 
 // Returns total memory count + 5 most recent entries for a project.

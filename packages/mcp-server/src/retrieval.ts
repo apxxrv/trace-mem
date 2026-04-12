@@ -3,7 +3,7 @@ import { getAllEmbeddings, getMemoriesByIds, ftsSearch } from './store.js';
 import { embed, bufferToFloats } from './embedder.js';
 import type { MemoryChunk } from './schema.js';
 
-const SIMILARITY_THRESHOLD = 0.50;
+const SIMILARITY_THRESHOLD = 0.35; // Voyage-3 scores conservatively — tested 0.40+ for related, 0.19 for noise
 const TOP_K = 5;
 
 export async function retrieve(query: string, project: string): Promise<MemoryChunk[]> {

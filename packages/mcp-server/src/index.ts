@@ -5,15 +5,11 @@ import { z } from 'zod';
 import { initDB, saveMemory, getStatus } from './store.js';
 import { retrieve } from './retrieval.js';
 import { embed } from './embedder.js';
-import { observeMessage, checkpoint, startInactivityTimer } from './session.js';
 
 const server = new McpServer({ name: 'trace', version: '0.1.0' });
 
 // Initialize DB on server start — creates trace.db and all tables if they don't exist.
 initDB(process.env.TRACE_DB_PATH ?? './trace.db');
-
-// Start the 30 min inactivity fallback timer.
-startInactivityTimer();
 
 // Session start tool — called automatically by the agent at the beginning of every session.
 // Injects the most relevant past memories into context before the agent answers.
@@ -75,38 +71,6 @@ server.registerTool(
   async ({ project }) => {
     const status = getStatus(project);
     return { content: [{ type: 'text', text: JSON.stringify(status, null, 2) }] };
-  }
-);
-
-// Observe tool — agent calls this on every message to feed the session buffer.
-// Triggers auto-extraction when buffer hits 15 messages.
-server.registerTool(
-  'trace_observe',
-  {
-    description: 'Feed a conversation message into the session buffer for auto-extraction.',
-    inputSchema: {
-      role: z.enum(['user', 'assistant']),
-      content: z.string(),
-      project: z.string(),
-    },
-  },
-  async ({ role, content, project }) => {
-    await observeMessage(role, content, project);
-    return { content: [{ type: 'text', text: 'observed' }] };
-  }
-);
-
-// Checkpoint tool — agent calls this when user signals a new problem.
-// Immediately extracts memories from the current buffer and resets it.
-server.registerTool(
-  'trace_checkpoint',
-  {
-    description: 'Flush the session buffer and extract memories — call when user starts a new problem.',
-    inputSchema: { project: z.string() },
-  },
-  async ({ project }) => {
-    await checkpoint(project);
-    return { content: [{ type: 'text', text: 'checkpoint saved' }] };
   }
 );
 

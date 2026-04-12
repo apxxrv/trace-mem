@@ -32,6 +32,13 @@ export interface StoreMemoryInput {
   created_by?:  'auto' | 'manual';
 }
 
+export interface CheckpointEntry {
+  session_id:  string;
+  project:     string;
+  last_uuid:   string;   // UUID of the last processed message in the JSONL
+  updated_at:  string;   // ISO 8601
+}
+
 export const CREATE_TABLE_SQL = `
   CREATE TABLE IF NOT EXISTS memories (
     id          TEXT PRIMARY KEY,
@@ -50,4 +57,10 @@ export const CREATE_TABLE_SQL = `
   );
   CREATE INDEX IF NOT EXISTS idx_project ON memories(project);
   CREATE INDEX IF NOT EXISTS idx_supersedes ON memories(supersedes);
+  CREATE TABLE IF NOT EXISTS checkpoints (
+    session_id  TEXT PRIMARY KEY,
+    project     TEXT NOT NULL,
+    last_uuid   TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+  );
 `;
