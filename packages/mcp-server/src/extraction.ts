@@ -9,16 +9,25 @@ export interface ConversationTurn {
 }
 
 // Takes a conversation slice, asks Claude what's worth remembering.
-// Returns 0-3 memory objects, or empty array if nothing significant happened.
+// toolContext: optional string listing files modified/read in this batch — gives Claude
+//   signal even when message text is sparse (most assistant turns are tool calls).
+// onUsage: optional callback for tracking token consumption.
 export async function extract(
   turns: ConversationTurn[],
-  project: string
+  project: string,
+  onUsage?: (usage: { input_tokens: number; output_tokens: number }) => void,
+  toolContext?: string
 ): Promise<StoreMemoryInput[]> {
-  if (!turns.length) return [];
+  if (!turns.length && !toolContext) return [];
 
-  const conversation = turns
-    .map(t => `${t.role.toUpperCase()}: ${t.content}`)
-    .join('\n\n');
+  const conversationParts: string[] = [];
+  if (toolContext) conversationParts.push(toolContext);
+  conversationParts.push(
+    ...turns.map(t => `${t.role.toUpperCase()}: ${t.content}`).filter(t => t.length > 10)
+  );
+
+  if (!conversationParts.length) return [];
+  const conversation = conversationParts.join('\n\n');
 
   const response = await client.messages.create({
     model: 'claude-sonnet-4-5',
@@ -26,6 +35,8 @@ export async function extract(
     system: EXTRACTION_PROMPT,
     messages: [{ role: 'user', content: conversation }],
   });
+
+  onUsage?.(response.usage);
 
   const text = response.content
     .filter(b => b.type === 'text')
@@ -79,34 +90,40 @@ export async function triage(
 }
 
 const EXTRACTION_PROMPT = `
-You are a project memory extractor. Read a conversation between a developer and an AI coding agent.
-Extract ONLY information genuinely worth remembering across future sessions.
+You are a project memory extractor. Read a conversation between a developer and an AI coding agent,
+plus a list of files that were modified or read in this batch.
+
+Extract information worth remembering across future sessions. Err on the side of extracting — it is
+better to store a memory that turns out redundant than to miss something useful.
 
 Return a JSON array of memory objects. Each object has:
-- type: 'decision' | 'dead_end' | 'state' | 'next_step' | 'blocker'
-- content: single dense sentence capturing the memory
+- type: 'decision' | 'dead_end' | 'state' | 'next_step' | 'blocker' | 'implementation'
+- content: one or two dense sentences capturing the memory
+- reason: one sentence explaining WHY this matters — the cause, constraint, or evidence
 - tags: array of 2-5 relevant keywords
 
-RULES — follow strictly:
-1. Return [] if nothing genuinely new was decided or learned. Most conversations produce zero memories.
-2. Only extract CONCLUSIONS not process. 5 attempts + 1 solution = 1 memory, not 5.
-3. dead_end must include WHY it failed, not just that it failed.
-4. blocker must include what is blocked and what is needed to unblock.
-5. state must reflect state at END of conversation, not mid-debugging.
-6. Content must be under 2 sentences. Dense, specific, no filler words.
-7. Only project-specific knowledge. Never general programming facts.
-8. Return ONLY the JSON array. No preamble, no markdown fences, nothing else.
+TYPE GUIDE:
+- decision:       a deliberate choice was made (algorithm, library, approach, priority)
+- dead_end:       something was tried and failed — include WHY so it is never retried blindly
+- state:          current status of a feature or system at the END of this batch
+- next_step:      an agreed next action or thing to try
+- blocker:        something preventing progress and what is needed to unblock
+- implementation: a concrete piece of logic was added or changed in a specific file — capture WHAT and WHERE
 
-Examples of what TO extract:
-{"type":"dead_end","content":"fp16 LoRA weights crash on bf16 base model — do not retry fp16.","tags":["LoRA","fp16","bf16"]}
-{"type":"decision","content":"Switched to CatVTON — IDM-VTON rejected for 8s inference latency on T4.","tags":["CatVTON","IDM-VTON","latency"]}
-{"type":"blocker","content":"Cannot test LoRA pipeline — no GPU on dev machine. Need cloud instance.","tags":["LoRA","GPU","blocker"]}
+RULES:
+1. Always extract at least one memory if files were modified — use implementation type.
+2. Extract CONCLUSIONS not process. Multiple failed attempts + one solution = 1 dead_end + 1 decision.
+3. dead_end must include WHY it failed.
+4. state must reflect status at END of the batch, not mid-debugging.
+5. Content must be specific to this project. Never general programming facts.
+6. Return ONLY the JSON array. No preamble, no markdown fences, nothing else.
+7. Return [] only if the batch contains zero code changes AND zero decisions.
 
-Examples of what NOT to extract:
-- Generic debugging steps (checked the console logs)
-- Questions without answers (wondering if X might work)
-- Things immediately undone
-- General language or framework knowledge
+Examples:
+{"type":"implementation","content":"Gap/Old Navy/Banana Republic gender detection in content.js now checks breadcrumbs first, then nav links, then dataLayer.","reason":"Breadcrumbs and nav links are more reliable than dataLayer which can be stale.","tags":["Gap","gender-detection","breadcrumbs","content.js"]}
+{"type":"dead_end","content":"fp16 LoRA weights crash on bf16 base model — do not retry fp16.","reason":"PyTorch throws dtype mismatch on load — bf16 base cannot accept fp16 adapter weights without explicit cast.","tags":["LoRA","fp16","bf16"]}
+{"type":"decision","content":"Switched to CatVTON — IDM-VTON rejected for real-time use.","reason":"IDM-VTON inference is 8s/image on T4, making real-time try-on impossible. CatVTON runs in under 2s.","tags":["CatVTON","IDM-VTON","latency"]}
+{"type":"state","content":"GAP retailer detection fully working — gender, category, and size chart all resolved.","reason":"All three detection layers tested and passing on live GAP product pages.","tags":["GAP","detection","state"]}
 `;
 
 const TRIAGE_PROMPT = `

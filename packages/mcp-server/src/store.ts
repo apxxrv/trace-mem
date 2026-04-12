@@ -1,12 +1,17 @@
 import Database from 'better-sqlite3';
 import { randomUUID } from 'crypto';
+import { join, dirname } from 'path';
+import { fileURLToPath } from 'url';
 import { CREATE_TABLE_SQL, CheckpointEntry, MemoryEntry, StoreMemoryInput } from './schema.js';
+
+// Default DB lives next to this file — never relative to cwd, which changes per project
+const DEFAULT_DB_PATH = join(dirname(fileURLToPath(import.meta.url)), '..', 'trace.db');
 
 let db: Database.Database;
 
 // Opens (or creates) the SQLite file and sets up all tables + indexes.
 // Must be called once before any other function.
-export function initDB(path: string = './trace.db') {
+export function initDB(path: string = DEFAULT_DB_PATH) {
   db = new Database(path);
   db.pragma('journal_mode = WAL');
   db.exec(CREATE_TABLE_SQL);
@@ -19,10 +24,11 @@ export function saveMemory(input: StoreMemoryInput, embedding: Buffer): string {
   const id = 'mem_' + randomUUID().slice(0, 8);
   db.prepare(`
     INSERT INTO memories
-    (id, timestamp, type, content, embedding, tags, project, layer1_refs, files_touched, supersedes, created_by)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    (id, timestamp, type, content, reason, embedding, tags, project, layer1_refs, files_touched, supersedes, created_by)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     id, new Date().toISOString(), input.type, input.content,
+    input.reason || '',
     embedding, JSON.stringify(input.tags || []),
     input.project, JSON.stringify(input.layer1_refs || []),
     JSON.stringify(input.files_touched || []),
@@ -33,6 +39,21 @@ export function saveMemory(input: StoreMemoryInput, embedding: Buffer): string {
     SELECT rowid, content, tags FROM memories WHERE id = ?
   `).run(id);
   return id;
+}
+
+// Finds existing active memories of the same type for supersedes candidates.
+// Only returns state, next_step, blocker — types where old entries become stale.
+export function getSupersedesCandidates(
+  project: string,
+  type: string
+): { id: string; embedding: Buffer }[] {
+  const supersedableTypes = ['state', 'next_step', 'blocker'];
+  if (!supersedableTypes.includes(type)) return [];
+  return db.prepare(`
+    SELECT id, embedding FROM memories
+    WHERE project = ? AND type = ?
+    AND id NOT IN (SELECT supersedes FROM memories WHERE supersedes IS NOT NULL)
+  `).all(project, type) as any[];
 }
 
 // Returns every { id, embedding } for a project — used by Person 2 to run cosine similarity.
@@ -85,15 +106,24 @@ export function setCheckpoint(sessionId: string, project: string, lastUuid: stri
   `).run(sessionId, project, lastUuid, new Date().toISOString());
 }
 
-// Returns total memory count + 5 most recent entries for a project.
-// Used by the trace_status MCP tool for debugging.
+// Returns total memory count, superseded count, and 5 most recent active entries.
+// Used by the trace_status MCP tool and the /traces slash command.
 export function getStatus(project: string) {
   const count = (db.prepare(
     `SELECT COUNT(*) as n FROM memories WHERE project = ?`
   ).get(project) as any).n;
+
+  const superseded = (db.prepare(
+    `SELECT COUNT(*) as n FROM memories
+     WHERE project = ? AND id IN (SELECT supersedes FROM memories WHERE supersedes IS NOT NULL)`
+  ).get(project) as any).n;
+
   const recent = db.prepare(
-    `SELECT type, content, timestamp FROM memories
-     WHERE project = ? ORDER BY timestamp DESC LIMIT 5`
+    `SELECT type, content, reason, timestamp FROM memories
+     WHERE project = ?
+     AND id NOT IN (SELECT supersedes FROM memories WHERE supersedes IS NOT NULL)
+     ORDER BY timestamp DESC LIMIT 5`
   ).all(project);
-  return { count, recent };
+
+  return { count, active: count - superseded, superseded, recent };
 }

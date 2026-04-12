@@ -1,10 +1,11 @@
-export type MemoryType = 'decision' | 'dead_end' | 'state' | 'next_step' | 'blocker';
+export type MemoryType = 'decision' | 'dead_end' | 'state' | 'next_step' | 'blocker' | 'implementation';
 
 export interface MemoryEntry {
   id:            string;
   timestamp:     string;
   type:          MemoryType;
   content:       string;
+  reason:        string;       // why this memory matters — the explanation behind the content
   embedding:     Buffer;
   tags:          string;       // JSON stringified string[]
   project:       string;
@@ -18,6 +19,7 @@ export interface MemoryChunk {
   id:            string;
   type:          MemoryType;
   content:       string;
+  reason:        string;
   tags:          string[];
   files_touched: string[];
   timestamp:     string;
@@ -27,6 +29,7 @@ export interface MemoryChunk {
 export interface StoreMemoryInput {
   type:           MemoryType;
   content:        string;
+  reason?:        string;
   tags:           string[];
   project:        string;
   layer1_refs?:   string[];
@@ -48,6 +51,7 @@ export const CREATE_TABLE_SQL = `
     timestamp      TEXT NOT NULL,
     type           TEXT NOT NULL,
     content        TEXT NOT NULL,
+    reason         TEXT NOT NULL DEFAULT '',
     embedding      BLOB NOT NULL,
     tags           TEXT NOT NULL DEFAULT '[]',
     project        TEXT NOT NULL,

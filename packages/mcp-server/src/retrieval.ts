@@ -49,6 +49,7 @@ export async function retrieve(query: string, project: string): Promise<MemoryCh
       id: e.id,
       type: e.type,
       content: e.content,
+      reason: e.reason || '',
       tags: JSON.parse(e.tags),
       files_touched: JSON.parse(e.files_touched || '[]'),
       timestamp: e.timestamp,
