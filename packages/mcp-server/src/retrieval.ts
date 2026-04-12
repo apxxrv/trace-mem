@@ -3,7 +3,7 @@ import { getAllEmbeddings, getMemoriesByIds, ftsSearch } from './store.js';
 import { embed, bufferToFloats } from './embedder.js';
 import type { MemoryChunk } from './schema.js';
 
-const SIMILARITY_THRESHOLD = 0.35; // Voyage-3 scores conservatively — tested 0.40+ for related, 0.19 for noise
+const NOISE_FLOOR = 0.20; // Voyage-3 scores conservatively — 0.40+ is related, 0.19 is noise. Top-k handles the rest.
 const TOP_K = 5;
 
 export async function retrieve(query: string, project: string): Promise<MemoryChunk[]> {
@@ -15,7 +15,7 @@ export async function retrieve(query: string, project: string): Promise<MemoryCh
   const allEmbeddings = getAllEmbeddings(project);
   const scored = allEmbeddings
     .map(({ id, embedding }) => ({ id, score: cosine(queryVec, bufferToFloats(embedding)) }))
-    .filter(x => x.score >= SIMILARITY_THRESHOLD)
+    .filter(x => x.score >= NOISE_FLOOR)
     .sort((a, b) => b.score - a.score)
     .slice(0, TOP_K);
 
