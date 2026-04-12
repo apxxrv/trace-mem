@@ -20,8 +20,10 @@ export async function retrieve(query: string, project: string): Promise<MemoryCh
     .slice(0, TOP_K);
 
   // Step 3: FTS5 keyword search as parallel fallback
-  // catches exact terms that semantic search might miss (e.g. "fp16", "CatVTON")
-  const ftsResults = ftsSearch(query, project, TOP_K);
+  // Split into individual terms with OR — "LoRA weight issues" → LoRA OR weight OR issues
+  // This way any matching term hits, not all of them (AND semantics kills multi-word queries)
+  const ftsQuery = query.trim().split(/\s+/).join(' OR ');
+  const ftsResults = ftsSearch(ftsQuery, project, TOP_K);
 
   // Step 4: merge both result sets, deduplicate by ID, cap at TOP_K
   const allIds = [...new Set([
