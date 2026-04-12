@@ -9,14 +9,14 @@
   "dependencies": {
     "@anthropic-ai/sdk": "latest",
     "@modelcontextprotocol/sdk": "latest",
-    "better-sqlite3": "^9.4.3",
+    "better-sqlite3": "^12.8.0",
     "dotenv": "^16.0.0",
     "zod": "^3.22.0"
   },
   "devDependencies": {
-    "tsx": "^4.7.0",
-    "typescript": "^5.3.0",
+    "@types/better-sqlite3": "^7.6.8",
     "@types/node": "^20.0.0",
-    "@types/better-sqlite3": "^7.6.8"
+    "tsx": "^4.7.0",
+    "typescript": "^5.3.0"
   }
 }

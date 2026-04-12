@@ -55,6 +55,9 @@ export function getMemoriesByIds(ids: string[]): MemoryEntry[] {
 // Keyword search using SQLite FTS5 — runs in parallel with cosine similarity as a fallback.
 // Good for exact keyword queries like 'fp16 weights' where semantic search may miss.
 export function ftsSearch(query: string, project: string, limit = 5): MemoryEntry[] {
+  // Wrap in double quotes to treat as phrase search and avoid FTS5 operator parsing
+  // (e.g. '-' is negation, 'AND/OR/NOT' are operators — quoting escapes all of these)
+  const safeQuery = `"${query.replace(/"/g, '')}"`;
   return db.prepare(`
     SELECT m.* FROM memories m
     JOIN memories_fts f ON m.rowid = f.rowid
@@ -62,7 +65,7 @@ export function ftsSearch(query: string, project: string, limit = 5): MemoryEntr
     AND m.project = ?
     AND m.id NOT IN (SELECT supersedes FROM memories WHERE supersedes IS NOT NULL)
     LIMIT ?
-  `).all(query, project, limit) as MemoryEntry[];
+  `).all(safeQuery, project, limit) as MemoryEntry[];
 }
 
 // Returns total memory count + 5 most recent entries for a project.
