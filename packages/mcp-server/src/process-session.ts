@@ -4,6 +4,7 @@ import { join } from 'path';
 import { homedir } from 'os';
 import { extract, ConversationTurn } from './extraction.js';
 import { saveMemory, initDB, getCheckpoint, setCheckpoint } from './store.js';
+import type { StoreMemoryInput } from './schema.js';
 import { embed } from './embedder.js';
 
 const MAX_MESSAGES = 15;
@@ -76,7 +77,7 @@ export async function processSession(
   sessionId: string,
   projectPath: string,
   project: string
-): Promise<void> {
+): Promise<StoreMemoryInput[]> {
   initDB();
 
   const jsonlPath = getJsonlPath(sessionId, projectPath);
@@ -86,7 +87,7 @@ export async function processSession(
   const lastUuid = checkpoint?.last_uuid ?? null;
 
   const unprocessed = getUnprocessedMessages(entries, lastUuid);
-  if (!unprocessed.length) return;
+  if (!unprocessed.length) return [];
 
   // Build conversation turns for extraction
   const turns: ConversationTurn[] = unprocessed
@@ -96,7 +97,7 @@ export async function processSession(
     }))
     .filter(t => t.content.length > 0);
 
-  if (!turns.length) return;
+  if (!turns.length) return [];
 
   // Extract memories from this slice
   const memories = await extract(turns, project);
@@ -117,6 +118,8 @@ export async function processSession(
   if (lastEntry.uuid) {
     setCheckpoint(sessionId, project, lastEntry.uuid);
   }
+
+  return memories;
 }
 
 // Checks all active sessions for inactivity — fires every 30 min.

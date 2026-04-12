@@ -79,8 +79,16 @@ server.registerTool(
     },
   },
   async ({ session_id, project_path, project }) => {
-    await processSession(session_id, project_path, project);
-    return { content: [{ type: 'text', text: '[trace] memories saved' }] };
+    const stored = await processSession(session_id, project_path, project);
+    if (!stored.length) {
+      return { content: [{ type: 'text', text: '💾 trace — nothing new to store' }] };
+    }
+    const lines = ['💾 trace — memories saved', '━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━'];
+    for (const mem of stored) {
+      lines.push(`✓ ${mem.type.padEnd(10)} ${mem.content.slice(0, 80)}`);
+    }
+    lines.push('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+    return { content: [{ type: 'text', text: lines.join('\n') }] };
   }
 );
 
@@ -98,15 +106,31 @@ server.registerTool(
   }
 );
 
-// Formats retrieved memory chunks into a context block injected before the agent answers.
+// Formats retrieved memory chunks into a styled context block shown to the user.
 function formatContext(chunks: any[]): string {
-  if (!chunks.length) return '[trace] no relevant context found';
-  const lines = ['[trace context]'];
+  if (!chunks.length) return '🧠 trace — no relevant memory found for this session';
+  const lines = [
+    '🧠 trace — memory loaded',
+    '━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━',
+  ];
   for (const c of chunks) {
-    lines.push(`${c.type.toUpperCase()} (${c.timestamp.slice(0, 10)}): ${c.content}`);
+    const icon = typeIcon(c.type);
+    lines.push(`${icon} ${c.type.toUpperCase().padEnd(10)} (${c.timestamp.slice(0, 10)}): ${c.content}`);
   }
-  lines.push('[end trace context]');
+  lines.push('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
   return lines.join('\n');
+}
+
+// Returns an emoji for each memory type for visual scanning.
+function typeIcon(type: string): string {
+  switch (type) {
+    case 'decision':  return '✅';
+    case 'dead_end':  return '🚫';
+    case 'state':     return '📍';
+    case 'next_step': return '➡️';
+    case 'blocker':   return '🔴';
+    default:          return '•';
+  }
 }
 
 const transport = new StdioServerTransport();
