@@ -5,11 +5,17 @@ import { z } from 'zod';
 import { initDB, saveMemory, getStatus } from './store.js';
 import { retrieve } from './retrieval.js';
 import { embed } from './embedder.js';
+import { processSession, checkInactivity } from './process-session.js';
 
 const server = new McpServer({ name: 'trace', version: '0.1.0' });
 
 // Initialize DB on server start — creates trace.db and all tables if they don't exist.
 initDB(process.env.TRACE_DB_PATH ?? './trace.db');
+
+// Start 30 min inactivity fallback — processes any session idle for 30+ mins.
+const PROJECT_PATH = process.env.TRACE_PROJECT_PATH ?? process.cwd();
+const PROJECT = process.env.TRACE_PROJECT ?? 'default';
+setInterval(() => checkInactivity(PROJECT_PATH, PROJECT), 30 * 60 * 1000);
 
 // Session start tool — called automatically by the agent at the beginning of every session.
 // Injects the most relevant past memories into context before the agent answers.
@@ -57,6 +63,24 @@ server.registerTool(
     const embedding = await embed(input.content);
     const id = saveMemory({ ...input, created_by: 'auto' }, embedding);
     return { content: [{ type: 'text', text: `stored: ${id}` }] };
+  }
+);
+
+// Process tool — Claude calls this when it writes "[trace] wrapping up: ...".
+// Reads the JSONL from last checkpoint to now, extracts memories, stores them.
+server.registerTool(
+  'trace_process',
+  {
+    description: 'Extract and store memories from the current session up to this point. Call this when wrapping up a topic.',
+    inputSchema: {
+      session_id: z.string(),
+      project_path: z.string(),
+      project: z.string(),
+    },
+  },
+  async ({ session_id, project_path, project }) => {
+    await processSession(session_id, project_path, project);
+    return { content: [{ type: 'text', text: '[trace] memories saved' }] };
   }
 );
 
