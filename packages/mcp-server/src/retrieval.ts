@@ -1,6 +1,61 @@
-// Stub — Person 2 will implement cosine similarity + FTS5 retrieval here.
+// packages/mcp-server/src/retrieval.ts
+import { getAllEmbeddings, getMemoriesByIds, ftsSearch } from './store.js';
+import { embed, bufferToFloats } from './embedder.js';
 import type { MemoryChunk } from './schema.js';
 
-export async function retrieve(_query: string, _project: string): Promise<MemoryChunk[]> {
-  return [];
+const SIMILARITY_THRESHOLD = 0.72;
+const TOP_K = 5;
+
+export async function retrieve(query: string, project: string): Promise<MemoryChunk[]> {
+  // Step 1: embed the query into a vector
+  const queryBuf = await embed(query);
+  const queryVec = bufferToFloats(queryBuf);
+
+  // Step 2: cosine similarity against every stored memory vector
+  const allEmbeddings = getAllEmbeddings(project);
+  const scored = allEmbeddings
+    .map(({ id, embedding }) => ({ id, score: cosine(queryVec, bufferToFloats(embedding)) }))
+    .filter(x => x.score >= SIMILARITY_THRESHOLD)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, TOP_K);
+
+  // Step 3: FTS5 keyword search as parallel fallback
+  // catches exact terms that semantic search might miss (e.g. "fp16", "CatVTON")
+  const ftsResults = ftsSearch(query, project, TOP_K);
+
+  // Step 4: merge both result sets, deduplicate by ID, cap at TOP_K
+  const allIds = [...new Set([
+    ...scored.map(x => x.id),
+    ...ftsResults.map(r => r.id),
+  ])].slice(0, TOP_K);
+
+  if (!allIds.length) return [];
+
+  // Step 5: hydrate full memory entries from the merged ID list
+  const entries = getMemoriesByIds(allIds);
+  const scoreMap = new Map(scored.map(x => [x.id, x.score]));
+
+  return entries
+    .map(e => ({
+      id: e.id,
+      type: e.type,
+      content: e.content,
+      tags: JSON.parse(e.tags),
+      timestamp: e.timestamp,
+      similarity: scoreMap.get(e.id) ?? 0.5, // FTS-only hits get neutral score
+    }))
+    .sort((a, b) => b.similarity - a.similarity);
+}
+
+// Cosine similarity — measures the angle between two vectors
+// Returns 1.0 (identical) to -1.0 (opposite). Threshold 0.72 = meaningfully related.
+function cosine(a: number[], b: number[]): number {
+  let dot = 0, normA = 0, normB = 0;
+  for (let i = 0; i < a.length; i++) {
+    dot   += a[i] * b[i];
+    normA += a[i] * a[i];
+    normB += b[i] * b[i];
+  }
+  if (normA === 0 || normB === 0) return 0;
+  return dot / (Math.sqrt(normA) * Math.sqrt(normB));
 }

@@ -1,9 +1,15 @@
 {
   "name": "trace",
   "private": true,
-  "workspaces": ["packages/*", "cli"],
+  "workspaces": [
+    "packages/*",
+    "cli"
+  ],
   "scripts": {
     "build": "npm run build --workspaces",
     "dev": "npm run dev -w packages/mcp-server"
+  },
+  "dependencies": {
+    "voyageai": "^0.2.1"
   }
 }
