@@ -1,4 +1,5 @@
 // packages/mcp-server/src/embedder.ts
+
 const VOYAGE_API_URL = 'https://api.voyageai.com/v1/embeddings';
 
 async function voyageEmbed(input: string | string[]): Promise<number[][]> {
