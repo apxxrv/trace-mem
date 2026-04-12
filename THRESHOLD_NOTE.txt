@@ -1,0 +1,66 @@
+RETRIEVAL THRESHOLD — WHAT'S GOING ON AND WHY IT MATTERS
+==========================================================
+
+THE PROBLEM WE SOLVED TODAY
+-----------------------------
+When you store a memory in trace and then query it later, the system converts
+both the memory and your question into numbers (called embeddings) and measures
+how similar they are. That similarity is a score between 0 and 1.
+
+We had a cutoff (threshold) that said "only return a memory if it scores 0.72 or higher."
+The problem: when we tested with real queries, even clearly related questions were
+only scoring around 0.40-0.58. So relevant memories were being found but thrown away.
+The product appeared broken even though the data was there.
+
+We lowered the threshold to 0.35 based on actual test data:
+  - "why did we stop using IDM-VTON" vs the stored memory  → 0.58  (related)
+  - "what model are we using for try-on and why" vs stored  → 0.40  (related but vague)
+  - "how do I configure kubernetes ingress" vs stored       → 0.19  (completely unrelated)
+
+0.35 sits cleanly between the related scores (0.40+) and the noise (0.19).
+It catches real matches and filters out garbage.
+
+
+WHY THIS IS AN OPEN QUESTION, NOT A SOLVED ONE
+------------------------------------------------
+The 0.35 number works for the queries we tested. But it's based on 3 data points.
+That's not enough to be confident.
+
+The deeper issue: Voyage-3 (the model we use to generate the numbers) scores
+conservatively. A clearly related query only hits 0.58. Other embedding models
+like OpenAI's would score the same pair higher. So our threshold is
+model-specific — if we ever switch embedding models, we'd need to recalibrate.
+
+
+WHAT THE INDUSTRY ACTUALLY DOES
+---------------------------------
+Most production systems (Pinecone, Weaviate, LangChain) don't use a fixed
+threshold at all. They use top-k — just return the top 3-5 results regardless
+of score and let the LLM decide if they're relevant. The reasoning: a hard
+threshold can silently fail (memory exists, query is related, but score is 0.34
+and nothing comes back). Top-k never silently fails.
+
+OpenAI recommends 0.70+ for high precision use cases.
+Cohere says anything below 0.30 is noise with their models.
+But all of these are model-specific — there's no universal standard.
+
+
+THE REAL TRADEOFF
+------------------
+Higher threshold = more precise, fewer false positives, but risks missing real memories.
+Lower threshold (or no threshold) = surfaces more, lets Claude filter, better for demos.
+
+For the hackathon demo: recall matters more. You want memories to show up.
+For production: precision matters more. You don't want noise polluting context.
+
+Right now we're optimised for the demo. Before shipping to real users,
+this needs more data points and a proper evaluation — ideally 20-30 query pairs
+across different topics to find where Voyage-3's score distribution actually sits.
+
+
+CURRENT STATE
+--------------
+Threshold: 0.35
+Embedding model: Voyage-3 (1024 dimensions)
+Tested on: 3 query pairs
+Status: works for the demo, needs more data before production
