@@ -1,72 +1,85 @@
-// packages/mcp-server/src/retrieval.ts
-import { getAllEmbeddings, getMemoriesByIds, ftsSearch } from './store.js';
-import { embed, bufferToFloats } from './embedder.js';
+import { createClient } from '@supabase/supabase-js';
+import { ftsSearch } from './store.js';
+import { embed } from './embedder.js';
 import type { MemoryChunk } from './schema.js';
 
-const NOISE_FLOOR = 0.20; // Voyage-3 scores conservatively — 0.40+ is related, 0.19 is noise. Top-k handles the rest.
+// Cosine similarity threshold — memories below this score are not returned.
+// 0.20 is intentionally permissive; pgvector ordering ensures the best matches
+// rise to the top even at low absolute scores.
+const SIMILARITY_THRESHOLD = 0.20;
 const TOP_K = 5;
 
+// Retrieve the most relevant memories for a query using two parallel strategies:
+// 1. pgvector cosine similarity via the match_memories RPC function
+// 2. Postgres FTS websearch as a keyword fallback
+// Results are merged, deduplicated, and sorted by similarity score.
 export async function retrieve(query: string, project: string): Promise<MemoryChunk[]> {
-  // Step 1: embed the query into a vector
-  const queryBuf = await embed(query);
-  const queryVec = bufferToFloats(queryBuf);
+  const url = process.env.SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_KEY;
+  if (!url || !key) throw new Error('SUPABASE_URL and SUPABASE_SERVICE_KEY must be set');
 
-  // Step 2: cosine similarity against every stored memory vector
-  const allEmbeddings = getAllEmbeddings(project);
-  const allScored = allEmbeddings
-    .map(({ id, embedding }) => ({ id, score: cosine(queryVec, bufferToFloats(embedding)) }));
+  const supabase = createClient(url, key);
+  const queryEmbedding = await embed(query);
 
-  // Debug — log every score so we can see what Voyage-3 actually returns
-  console.error('[trace:debug] cosine scores:');
-  allScored.forEach(({ id, score }) => console.error(`  ${id}: ${score.toFixed(4)}`));
-  console.error(`[trace:debug] NOISE_FLOOR: ${NOISE_FLOOR}`);
+  // Run vector search and FTS in parallel
+  const [vectorRes, ftsResults] = await Promise.all([
+    supabase.rpc('match_memories', {
+      query_embedding: JSON.stringify(queryEmbedding),
+      match_project:   project,
+      match_threshold: SIMILARITY_THRESHOLD,
+      match_count:     TOP_K,
+    }),
+    ftsSearch(query, project, TOP_K),
+  ]);
 
-  const scored = allScored
-    .filter(x => x.score >= NOISE_FLOOR)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, TOP_K);
+  if (vectorRes.error) throw new Error(`match_memories RPC failed: ${vectorRes.error.message}`);
 
-  // Step 3: FTS5 keyword search as parallel fallback
-  // Split into individual terms with OR — "LoRA weight issues" → LoRA OR weight OR issues
-  // This way any matching term hits, not all of them (AND semantics kills multi-word queries)
-  const ftsQuery = query.trim().split(/\s+/).join(' OR ');
-  const ftsResults = ftsSearch(ftsQuery, project, TOP_K);
+  // Build a map of id → similarity from vector results
+  const vectorRows = (vectorRes.data ?? []) as Array<{
+    id: string; created_at: string; type: string; content: string;
+    reason: string; tags: string[]; files_touched: string[];
+    supersedes: string | null; created_by: string; stored_by: string;
+    similarity: number;
+  }>;
+  const scoreMap = new Map(vectorRows.map(r => [r.id, r.similarity]));
 
-  // Step 4: merge both result sets, deduplicate by ID, cap at TOP_K
-  const allIds = [...new Set([
-    ...scored.map(x => x.id),
-    ...ftsResults.map(r => r.id),
-  ])].slice(0, TOP_K);
+  // Merge vector + FTS results, deduplicate by ID, cap at TOP_K
+  const seenIds = new Set<string>();
+  const merged: MemoryChunk[] = [];
 
-  if (!allIds.length) return [];
-
-  // Step 5: hydrate full memory entries from the merged ID list
-  const entries = getMemoriesByIds(allIds);
-  const scoreMap = new Map(scored.map(x => [x.id, x.score]));
-
-  return entries
-    .map(e => ({
-      id: e.id,
-      type: e.type,
-      content: e.content,
-      reason: e.reason || '',
-      tags: JSON.parse(e.tags),
-      files_touched: JSON.parse(e.files_touched || '[]'),
-      timestamp: e.timestamp,
-      similarity: scoreMap.get(e.id) ?? 0.5, // FTS-only hits get neutral score
-    }))
-    .sort((a, b) => b.similarity - a.similarity);
-}
-
-// Cosine similarity — measures the angle between two vectors
-// Returns 1.0 (identical) to -1.0 (opposite). Threshold 0.72 = meaningfully related.
-function cosine(a: number[], b: number[]): number {
-  let dot = 0, normA = 0, normB = 0;
-  for (let i = 0; i < a.length; i++) {
-    dot   += a[i] * b[i];
-    normA += a[i] * a[i];
-    normB += b[i] * b[i];
+  for (const row of vectorRows) {
+    if (seenIds.has(row.id)) continue;
+    seenIds.add(row.id);
+    merged.push({
+      id:            row.id,
+      created_at:    row.created_at,
+      type:          row.type as MemoryChunk['type'],
+      content:       row.content,
+      reason:        row.reason,
+      tags:          row.tags,
+      files_touched: row.files_touched,
+      stored_by:     row.stored_by,
+      similarity:    row.similarity,
+    });
   }
-  if (normA === 0 || normB === 0) return 0;
-  return dot / (Math.sqrt(normA) * Math.sqrt(normB));
+
+  for (const row of ftsResults) {
+    if (seenIds.has(row.id)) continue;
+    seenIds.add(row.id);
+    merged.push({
+      id:            row.id,
+      created_at:    row.created_at,
+      type:          row.type,
+      content:       row.content,
+      reason:        row.reason,
+      tags:          row.tags,
+      files_touched: row.files_touched,
+      stored_by:     row.stored_by,
+      similarity:    scoreMap.get(row.id) ?? 0.5, // FTS-only hits get a neutral score
+    });
+  }
+
+  return merged
+    .sort((a, b) => b.similarity - a.similarity)
+    .slice(0, TOP_K);
 }

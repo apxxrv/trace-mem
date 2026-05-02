@@ -10,17 +10,14 @@ import { logUsage } from './logger.js';
 
 const server = new McpServer({ name: 'trace', version: '0.1.0' });
 
-// Initialize DB on server start — creates trace.db and all tables if they don't exist.
-initDB(process.env.TRACE_DB_PATH ?? './trace.db');
+initDB();
 
-// Start 30 min inactivity fallback — processes any session idle for 30+ mins.
 const PROJECT_PATH = process.env.TRACE_PROJECT_PATH ?? process.cwd();
-const PROJECT = process.env.TRACE_PROJECT ?? 'default';
+const PROJECT      = process.env.TRACE_PROJECT ?? 'default';
+
 setInterval(() => checkInactivity(PROJECT_PATH, PROJECT), 30 * 60 * 1000);
 setInterval(() => checkMessageCount(PROJECT_PATH, PROJECT), 5 * 60 * 1000);
 
-// Session start tool — called automatically by the agent at the beginning of every session.
-// Injects the most relevant past memories into context before the agent answers.
 server.registerTool(
   'trace_load_context',
   {
@@ -36,8 +33,6 @@ server.registerTool(
   }
 );
 
-// Mid-session query tool — called on demand when the agent needs to check past context.
-// Same as trace_load_context but triggered explicitly during a session.
 server.registerTool(
   'trace_query',
   {
@@ -53,74 +48,69 @@ server.registerTool(
   }
 );
 
-// Store tool — saves a new memory to the DB.
-// Called by /trace save (auto extraction) or /trace add (manual note).
 server.registerTool(
   'trace_store',
   {
     description: 'Store a new memory entry — decision, dead end, state, next step, or blocker.',
     inputSchema: {
-      type: z.enum(['decision', 'dead_end', 'state', 'next_step', 'blocker', 'implementation']),
-      content: z.string(),
-      tags: z.array(z.string()),
-      project: z.string(),
+      type:       z.enum(['decision', 'dead_end', 'state', 'next_step', 'blocker', 'implementation']),
+      content:    z.string(),
+      tags:       z.array(z.string()),
+      project:    z.string(),
       supersedes: z.string().optional(),
+      stored_by:  z.string().optional(),
     },
   },
   async (input) => {
     const embedding = await embed(input.content);
-    const id = saveMemory({ ...input, created_by: 'auto' }, embedding);
+    const id = await saveMemory({ ...input, created_by: 'manual' }, embedding);
     logUsage({ event: 'trace_store', project: input.project, type: input.type });
     return { content: [{ type: 'text', text: `stored: ${id}` }] };
   }
 );
 
-// Process tool — triggered by /save command or [trace] wrapping up.
-// session_id and project_path are optional — auto-detected from most recent JSONL if omitted.
 server.registerTool(
   'trace_process',
   {
-    description: 'Extract and store memories from the current session. Call this when the user runs /save or when wrapping up a topic. session_id and project_path are optional — auto-detected if not provided.',
+    description: 'Extract and store memories from the current session. Call this when the user runs /save or when wrapping up a topic.',
     inputSchema: {
-      session_id: z.string().optional(),
+      session_id:   z.string().optional(),
       project_path: z.string().optional(),
-      project: z.string(),
+      project:      z.string(),
     },
   },
   async ({ session_id, project_path, project }) => {
     const resolvedProjectPath = project_path ?? PROJECT_PATH;
-    const resolvedSessionId = session_id ?? getLatestSessionId(resolvedProjectPath);
+    const resolvedSessionId   = session_id ?? getLatestSessionId(resolvedProjectPath);
     if (!resolvedSessionId) {
       return { content: [{ type: 'text', text: '💾 trace — no session found for this project' }] };
     }
     const stored = await processSession(resolvedSessionId, resolvedProjectPath, project);
     logUsage({
-      event: 'trace_process',
+      event:           'trace_process',
       project,
       memories_stored: stored.length,
-      files_touched: stored.reduce((n, m) => n + (m.files_touched?.length ?? 0), 0),
+      files_touched:   stored.reduce((n, m) => n + (m.files_touched?.length ?? 0), 0),
     });
     if (!stored.length) {
       return { content: [{ type: 'text', text: '💾 trace — nothing new to store' }] };
     }
     const lines = ['💾 trace — memories saved', '━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━'];
     for (const mem of stored) {
-      lines.push(`✓ ${mem.type.padEnd(10)} ${mem.content.slice(0, 80)}`);
+      lines.push(`✓ ${mem.type.padEnd(14)} ${mem.content.slice(0, 80)}`);
     }
     lines.push('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
     return { content: [{ type: 'text', text: lines.join('\n') }] };
   }
 );
 
-// Import tool — bulk-ingest all past sessions for a project into trace memory.
-// Run this once when first setting up trace on an existing project.
 server.registerTool(
   'trace_import',
   {
     description: 'Bulk-ingest all past sessions for a project into trace memory. Run once when first setting up trace on an existing project.',
     inputSchema: {
       project_path: z.string().optional(),
-      project: z.string(),
+      project:      z.string(),
     },
   },
   async ({ project_path, project }) => {
@@ -142,8 +132,6 @@ server.registerTool(
   }
 );
 
-// Status tool — returns memory count + 5 most recent entries for a project.
-// Useful for debugging and verifying the server is working.
 server.registerTool(
   'trace_status',
   {
@@ -151,13 +139,31 @@ server.registerTool(
     inputSchema: { project: z.string() },
   },
   async ({ project }) => {
-    const status = getStatus(project);
-    return { content: [{ type: 'text', text: JSON.stringify(status, null, 2) }] };
+    const status = await getStatus(project);
+    const lines = [
+      '🧠 trace — status',
+      '━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━',
+      `Total:      ${status.count}`,
+      `Active:     ${status.active}`,
+      `Superseded: ${status.superseded}`,
+      '',
+      'By user:',
+      ...Object.entries(status.by_user).map(([u, n]) => `  ${u}: ${n}`),
+      '',
+      'By type:',
+      ...Object.entries(status.by_type).map(([t, n]) => `  ${t}: ${n}`),
+      '',
+      'Recent:',
+      ...status.recent.map(m =>
+        `  ${typeIcon(m.type)} ${m.type.padEnd(14)} (${m.stored_by}, ${m.created_at.slice(0, 10)}): ${m.content.slice(0, 70)}`
+      ),
+      '━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━',
+    ];
+    return { content: [{ type: 'text', text: lines.join('\n') }] };
   }
 );
 
-// Formats retrieved memory chunks into a styled context block shown to the user.
-function formatContext(chunks: any[]): string {
+function formatContext(chunks: ReturnType<typeof retrieve> extends Promise<infer T> ? T : never): string {
   if (!chunks.length) return '🧠 trace — no relevant memory found for this session';
   const lines = [
     '🧠 trace — memory loaded',
@@ -165,20 +171,20 @@ function formatContext(chunks: any[]): string {
   ];
   for (const c of chunks) {
     const icon = typeIcon(c.type);
-    lines.push(`${icon} ${c.type.toUpperCase().padEnd(10)} (${c.timestamp.slice(0, 10)}): ${c.content}`);
+    const date = c.created_at.slice(0, 10);
+    lines.push(`${icon} ${c.type.toUpperCase().padEnd(14)} (${c.stored_by}, ${date}): ${c.content}`);
     if (c.reason) lines.push(`   ↳ ${c.reason}`);
   }
   lines.push('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
   return lines.join('\n');
 }
 
-// Returns an emoji for each memory type for visual scanning.
 function typeIcon(type: string): string {
   switch (type) {
-    case 'decision':  return '✅';
-    case 'dead_end':  return '🚫';
-    case 'state':     return '📍';
-    case 'next_step': return '➡️';
+    case 'decision':       return '✅';
+    case 'dead_end':       return '🚫';
+    case 'state':          return '📍';
+    case 'next_step':      return '➡️';
     case 'blocker':        return '🔴';
     case 'implementation': return '🔧';
     default:               return '•';

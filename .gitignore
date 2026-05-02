@@ -6,3 +6,5 @@ node_modules/
 .env
 dist/
 .code-review-graph/
+usage.log
+session-*.txt
