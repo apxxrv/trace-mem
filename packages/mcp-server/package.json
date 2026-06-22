@@ -4,13 +4,25 @@
   "type": "module",
   "scripts": {
     "dev": "tsx src/index.ts",
-    "build": "tsc"
+    "build": "tsc",
+    "init": "tsx src/init.ts",
+    "bench": "tsx src/bench.ts",
+    "golden": "tsx src/golden-set.ts",
+    "extraction-eval": "tsx src/extraction-eval.ts",
+    "injection-eval": "tsx src/injection-eval.ts",
+    "evals": "tsx src/injection-eval.ts && tsx src/golden-set.ts && tsx src/bench.ts --reps=1",
+    "evals:full": "tsx src/injection-eval.ts && tsx src/golden-set.ts && tsx src/bench.ts --reps=5"
+  },
+  "bin": {
+    "trace-mcp-init": "./src/init.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "latest",
+    "@aws-sdk/client-bedrock-runtime": "^3.1066.0",
     "@modelcontextprotocol/sdk": "latest",
     "@supabase/supabase-js": "^2.49.4",
     "dotenv": "^16.0.0",
+    "openai": "^6.42.0",
     "zod": "^3.22.0"
   },
   "devDependencies": {

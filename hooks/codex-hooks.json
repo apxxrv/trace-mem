@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "tsx /path/to/trace/hooks/codex-session-end.ts",
+            "async": true
+          }
+        ]
+      }
+    ]
+  }
+}

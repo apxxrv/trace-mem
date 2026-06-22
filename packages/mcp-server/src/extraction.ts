@@ -1,7 +1,5 @@
-import Anthropic from '@anthropic-ai/sdk';
+import { complete } from './llm.js';
 import type { StoreMemoryInput } from './schema.js';
-
-const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
 export interface ConversationTurn {
   role: 'user' | 'assistant';
@@ -29,19 +27,15 @@ export async function extract(
   if (!conversationParts.length) return [];
   const conversation = conversationParts.join('\n\n');
 
-  const response = await client.messages.create({
-    model: 'claude-sonnet-4-5',
-    max_tokens: 1024,
+  const response = await complete({
     system: EXTRACTION_PROMPT,
     messages: [{ role: 'user', content: conversation }],
+    max_tokens: 1024,
   });
 
   onUsage?.(response.usage);
 
-  const text = response.content
-    .filter(b => b.type === 'text')
-    .map(b => (b as any).text)
-    .join('');
+  const text = response.text;
 
   try {
     const cleaned = text.replace(/```json|```/g, '').trim();
@@ -63,17 +57,13 @@ export async function triage(
     .map((t, i) => `[${i + 1}] ${t.role.toUpperCase()}: ${t.content}`)
     .join('\n\n');
 
-  const response = await client.messages.create({
-    model: 'claude-sonnet-4-5',
-    max_tokens: 256,
+  const response = await complete({
     system: TRIAGE_PROMPT,
     messages: [{ role: 'user', content: numbered }],
+    max_tokens: 256,
   });
 
-  const text = response.content
-    .filter(b => b.type === 'text')
-    .map(b => (b as any).text)
-    .join('');
+  const text = response.text;
 
   try {
     const cleaned = text.replace(/```json|```/g, '').trim();

@@ -29,7 +29,7 @@ Do NOT call trace_query for:
 
 Example:
 ```
-trace_query({ query: "LoRA weight loading approach", project: "<project-name>" })
+trace_query({ query: "auth token refresh approach", project: "<project-name>" })
 ```
 
 ---
@@ -77,3 +77,18 @@ Example:
 - NEVER suggest anything stored as a dead_end unless the user explicitly asks to retry it
 - If trace context contains a dead_end relevant to what you were about to suggest, say so before giving your answer
 - Write [trace] wrapping up when moving on — this is how memories get saved
+
+---
+
+## Claude Code
+
+Add this file's contents to your project's `CLAUDE.md` or include it via MCP configuration:
+```bash
+claude mcp add trace -- npx @trace/mcp-server
+```
+
+---
+
+## Codex
+
+Paste this file's contents into `.codex/config.toml` under `developer_instructions = """..."""`.

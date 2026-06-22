@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "tsx /Users/ayushshejwal/Desktop/trace/hooks/session-end.ts"
+            "command": "cd /Users/apoorvsingh/trace && ./node_modules/.bin/tsx hooks/session-end.ts"
           }
         ]
       }

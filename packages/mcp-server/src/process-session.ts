@@ -5,45 +5,22 @@ import { homedir } from 'os';
 import { extract, ConversationTurn } from './extraction.js';
 import { saveMemory, initDB, getCheckpoint, setCheckpoint, getSupersedesCandidates } from './store.js';
 import type { StoreMemoryInput } from './schema.js';
-import { embed } from './embedder.js';
+import { embedBatch } from './embedder.js';
+import {
+  JsonlEntry,
+  getJsonlPath,
+  readJsonl,
+  getMessageText,
+  extractFilesTouched,
+  getUnprocessedMessages,
+} from './readers/claude-code.js';
 
 const MAX_MESSAGES           = 8;
 const INACTIVITY_MS          = 30 * 60 * 1000;
 const MESSAGE_COUNT_THRESHOLD = 3;
 const SUPERSEDES_THRESHOLD   = 0.88;
 
-interface JsonlEntry {
-  type:      'user' | 'assistant' | 'queue-operation';
-  uuid?:     string;
-  timestamp: string;
-  message?: {
-    role:    'user' | 'assistant';
-    content: string | Array<{
-      type:     'text' | 'thinking' | 'tool_use' | 'tool_result';
-      text?:    string;
-      thinking?: string;
-      name?:    string;
-      input?:   Record<string, string>;
-    }>;
-  };
-  sessionId: string;
-}
-
-function getJsonlPath(sessionId: string, projectPath: string): string {
-  const projectKey = projectPath.replace(/[\\/. ]/g, '-');
-  return join(homedir(), '.claude', 'projects', projectKey, `${sessionId}.jsonl`);
-}
-
-function readJsonl(filePath: string): JsonlEntry[] {
-  const lines = readFileSync(filePath, 'utf-8').trim().split('\n');
-  return lines.flatMap(line => {
-    try { return [JSON.parse(line) as JsonlEntry]; }
-    catch { return []; }
-  });
-}
-
 // Cosine similarity — used only for supersedes candidate matching.
-// Kept local to avoid a round-trip to Supabase for a single comparison.
 function cosine(a: number[], b: number[]): number {
   let dot = 0, normA = 0, normB = 0;
   for (let i = 0; i < a.length; i++) {
@@ -53,9 +30,6 @@ function cosine(a: number[], b: number[]): number {
   return dot / (Math.sqrt(normA) * Math.sqrt(normB));
 }
 
-// Finds an existing memory that the new memory should supersede.
-// Only applies to state/next_step/blocker — types where old entries go stale.
-// Returns the old memory's ID if similarity > SUPERSEDES_THRESHOLD, else undefined.
 async function findSupersedes(
   newVec: number[],
   type: string,
@@ -65,52 +39,12 @@ async function findSupersedes(
   let best = { id: '', score: 0 };
 
   for (const { id, embedding } of candidates) {
-    // embedding comes back from Supabase as a JSON string "[0.1, 0.2, ...]"
     const vec = JSON.parse(embedding) as number[];
     const score = cosine(newVec, vec);
     if (score > best.score) best = { id, score };
   }
 
   return best.score >= SUPERSEDES_THRESHOLD ? best.id : undefined;
-}
-
-function getMessageText(entry: JsonlEntry): string {
-  if (!entry.message?.content) return '';
-  const content = entry.message.content;
-  if (typeof content === 'string') return content.trim();
-  return content
-    .filter((b: any) => b.type === 'text' || b.type === 'thinking')
-    .map((b: any) => b.text ?? b.thinking ?? '')
-    .join('\n')
-    .trim();
-}
-
-function extractFilesTouched(entries: JsonlEntry[]): string[] {
-  const files = new Set<string>();
-  for (const entry of entries) {
-    const content = entry.message?.content;
-    if (!content || typeof content === 'string') continue;
-    for (const block of content as any[]) {
-      if (
-        block.type === 'tool_use' &&
-        (block.name === 'Edit' || block.name === 'Write') &&
-        block.input?.file_path
-      ) {
-        files.add(block.input.file_path);
-      }
-    }
-  }
-  return [...files];
-}
-
-function getUnprocessedMessages(entries: JsonlEntry[], lastUuid: string | null): JsonlEntry[] {
-  const messageEntries = entries.filter(
-    e => (e.type === 'user' || e.type === 'assistant') && e.message && e.uuid
-  );
-  if (!lastUuid) return messageEntries.slice(-MAX_MESSAGES);
-  const lastIndex = messageEntries.findIndex(e => e.uuid === lastUuid);
-  if (lastIndex === -1) return messageEntries.slice(-MAX_MESSAGES);
-  return messageEntries.slice(lastIndex + 1).slice(-MAX_MESSAGES);
 }
 
 export async function processSession(
@@ -138,9 +72,12 @@ export async function processSession(
   const filesTouched  = extractFilesTouched(unprocessed);
   const storedBy      = process.env.TRACE_USER ?? 'unknown';
 
-  for (const mem of memories) {
-    const embedding  = await embed(mem.content);
-    const supersedes = mem.supersedes ?? await findSupersedes(embedding, mem.type, project);
+  const embeddings = await embedBatch(memories.map(m => m.content));
+
+  for (let i = 0; i < memories.length; i++) {
+    const mem = memories[i];
+    const embedding = embeddings[i];
+    const supersedes = mem.supersedes ?? (embedding ? await findSupersedes(embedding, mem.type, project) : undefined);
 
     await saveMemory({ ...mem, files_touched: filesTouched, supersedes, stored_by: storedBy }, embedding);
 
@@ -274,10 +211,12 @@ export async function bulkIngest(
       }, toolContext);
 
       const filesTouched = extractFilesTouched(batch);
+      const embeddings = await embedBatch(memories.map(m => m.content));
 
-      for (const mem of memories) {
-        const embedding  = await embed(mem.content);
-        const supersedes = mem.supersedes ?? await findSupersedes(embedding, mem.type, project);
+      for (let i = 0; i < memories.length; i++) {
+        const mem = memories[i];
+        const embedding = embeddings[i];
+        const supersedes = mem.supersedes ?? (embedding ? await findSupersedes(embedding, mem.type, project) : undefined);
         await saveMemory({ ...mem, files_touched: filesTouched, supersedes, stored_by: storedBy }, embedding);
       }
 

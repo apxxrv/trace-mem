@@ -2,11 +2,24 @@
   "name": "trace",
   "private": true,
   "workspaces": [
-    "packages/*",
-    "cli"
+    "packages/*"
   ],
   "scripts": {
-    "build": "npm run build --workspaces",
-    "dev": "npm run dev -w packages/mcp-server"
+    "build": "npm run build:cli && npm run build:mcp && npm run build:dashboard",
+    "build:cli": "npm run build -w packages/cli",
+    "build:mcp": "npm run build -w packages/mcp-server",
+    "build:dashboard": "npm run build -w packages/dashboard",
+    "dev": "npm run dev:mcp",
+    "dev:mcp": "npm run dev -w packages/mcp-server",
+    "dev:dashboard": "npm run dev -w packages/dashboard",
+    "trace": "npm run trace -w packages/cli --",
+    "demo:local-mvp": "npm run demo:local-mvp -w packages/cli",
+    "bench:cache-repair-loop": "npm run bench:cache-repair-loop -w packages/cli",
+    "bench:localstorage-auth-token": "npm run bench:localstorage-auth-token -w packages/cli",
+    "bench:deterministic-guardrails": "npm run bench:deterministic-guardrails -w packages/cli",
+    "bench:starter-packs": "npm run bench:starter-packs -w packages/cli",
+    "bench:doctor": "npm run bench:doctor -w packages/cli",
+    "bench:fresh-built-cli": "npm run bench:fresh-built-cli -w packages/cli",
+    "verify:local": "npm run build && npm run demo:local-mvp && npm run bench:cache-repair-loop && npm run bench:localstorage-auth-token && npm run bench:deterministic-guardrails && npm run bench:starter-packs && npm run bench:doctor && npm run bench:fresh-built-cli"
   }
 }

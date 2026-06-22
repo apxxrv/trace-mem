@@ -1,10 +1,46 @@
+# dependencies
 node_modules/
+
+# env / secrets
+.env
+.env.*
+!.env.example
+trace.env
 .mcp.json
+
+# databases
 *.db
 *.db-shm
 *.db-wal
-.env
+
+# build outputs
 dist/
-.code-review-graph/
+build/
+coverage/
+.next/
+*.tsbuildinfo
+
+# logs
+*.log
 usage.log
+logs/
+
+# caches
+.embedding-cache*
+.cache/
+*.tmp
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
+
+# local artifacts
+.claude/
+.trace/
+.code-review-graph/
+.trace-graph.json
+graph.html
 session-*.txt
+scratch/
+tmp/

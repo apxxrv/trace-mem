@@ -1,0 +1,22 @@
+{
+  "name": "@trace/code-graph",
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsx src/cli.ts"
+  },
+  "bin": {
+    "trace-graph": "./dist/cli.js"
+  },
+  "dependencies": {
+    "web-tree-sitter": "^0.24.3"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "tree-sitter-javascript": "^0.23.1",
+    "tree-sitter-typescript": "^0.23.2",
+    "tsx": "^4.7.0",
+    "typescript": "^5.3.0"
+  }
+}

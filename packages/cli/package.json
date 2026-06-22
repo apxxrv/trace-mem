@@ -2,12 +2,32 @@
   "name": "@trace/cli",
   "version": "0.1.0",
   "type": "module",
+  "bin": {
+    "trace": "./dist/bin/trace.js"
+  },
   "scripts": {
-    "dev": "tsx src/index.ts",
-    "build": "tsc"
+    "dev": "tsx src/bin/trace.ts",
+    "build": "tsc",
+    "test": "tsx --test src/**/*.test.ts",
+    "trace": "tsx src/bin/trace.ts",
+    "bench:cache-repair-loop": "tsx src/bench/cache-repair-loop.ts",
+    "bench:localstorage-auth-token": "tsx src/bench/localstorage-auth-token.ts",
+    "bench:deterministic-guardrails": "tsx src/bench/deterministic-guardrails.ts",
+    "bench:starter-packs": "tsx src/bench/starter-packs.ts",
+    "bench:doctor": "tsx src/bench/doctor.ts",
+    "bench:fresh-built-cli": "tsx src/bench/fresh-built-cli.ts",
+    "demo:local-mvp": "tsx src/bench/local-mvp-demo.ts"
   },
   "dependencies": {
-    "@trace/mcp-server": "*"
+    "sql.js": "^1.10.3",
+    "commander": "^12.1.0",
+    "enquirer": "^2.4.1",
+    "minimatch": "^9.0.4",
+    "chalk": "^5.3.0",
+    "dotenv": "^16.4.5",
+    "@supabase/supabase-js": "^2.43.0",
+    "@anthropic-ai/sdk": "^0.52.0",
+    "@aws-sdk/client-bedrock-runtime": "^3.600.0"
   },
   "devDependencies": {
     "tsx": "^4.7.0",
