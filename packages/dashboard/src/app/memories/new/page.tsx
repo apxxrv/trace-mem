@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { redirect } from 'next/navigation';
-import { supabase } from '@/lib/supabase';
+import { getSupabase } from '@/lib/supabase';
 import type { MemoryType } from '@/lib/types';
 
 const MEMORY_TYPES: MemoryType[] = [
@@ -38,7 +38,7 @@ async function createMemory(formData: FormData) {
     throw new Error('Memory content is required.');
   }
 
-  const { error } = await supabase.from('trace_memories').insert({
+  const { error } = await getSupabase().from('trace_memories').insert({
     id: `mem_${randomUUID().slice(0, 8)}`,
     content,
     reason,

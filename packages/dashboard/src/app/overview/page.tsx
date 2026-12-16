@@ -1,4 +1,4 @@
-import { supabase } from '@/lib/supabase';
+import { getSupabase } from '@/lib/supabase';
 import type {
   TraceCheckRun,
   TraceFeedback,
@@ -18,7 +18,7 @@ async function selectRecent<T>(
   orderColumn: string,
   limit = 8,
 ): Promise<QueryResult<T>> {
-  const { data, error } = await supabase
+  const { data, error } = await getSupabase()
     .from(table)
     .select('*')
     .order(orderColumn, { ascending: false })
@@ -31,7 +31,7 @@ async function selectRecent<T>(
 }
 
 async function countRows(table: string): Promise<number | null> {
-  const { count, error } = await supabase
+  const { count, error } = await getSupabase()
     .from(table)
     .select('*', { count: 'exact', head: true });
 
