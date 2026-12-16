@@ -1,11 +1,11 @@
-import { supabase } from '@/lib/supabase';
+import { getSupabase } from '@/lib/supabase';
 import type { Memory } from '@/lib/types';
 import { MemoriesView } from './memories-view';
 
 export const dynamic = 'force-dynamic';
 
 async function getMemories(): Promise<Memory[]> {
-  const { data: allMemories, error } = await supabase
+  const { data: allMemories, error } = await getSupabase()
     .from('trace_memories')
     .select('id, created_at, type, content, reason, tags, project, scope_globs, source_ref, owner, supersedes')
     .order('created_at', { ascending: false });

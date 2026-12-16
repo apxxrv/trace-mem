@@ -1,4 +1,4 @@
-import { supabase } from '@/lib/supabase';
+import { getSupabase } from '@/lib/supabase';
 import type { TraceRule } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -20,7 +20,7 @@ function severityClass(severity: string): string {
 }
 
 async function getRules(): Promise<TraceRule[]> {
-  const { data, error } = await supabase
+  const { data, error } = await getSupabase()
     .from('trace_rules')
     .select('*')
     .order('updated_at', { ascending: false });

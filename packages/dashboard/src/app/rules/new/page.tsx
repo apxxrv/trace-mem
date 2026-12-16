@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { redirect } from 'next/navigation';
-import { supabase } from '@/lib/supabase';
+import { getSupabase } from '@/lib/supabase';
 import { RuleForm } from '../rule-form';
 import { cleanString, optionalString, splitList } from '../form-utils';
 
@@ -14,7 +14,7 @@ async function createRule(formData: FormData) {
     throw new Error('Rule title and statement are required.');
   }
 
-  const { error } = await supabase.from('trace_rules').insert({
+  const { error } = await getSupabase().from('trace_rules').insert({
     id: `rule_${randomUUID().slice(0, 8)}`,
     memory_id: null,
     title,

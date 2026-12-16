@@ -1,5 +1,5 @@
 import { notFound, redirect } from 'next/navigation';
-import { supabase } from '@/lib/supabase';
+import { getSupabase } from '@/lib/supabase';
 import type { TraceRule } from '@/lib/types';
 import { RuleForm } from '../../rule-form';
 import { cleanString, optionalString, splitList } from '../../form-utils';
@@ -14,7 +14,7 @@ async function updateRule(formData: FormData) {
     throw new Error('Rule id, title, and statement are required.');
   }
 
-  const { error } = await supabase
+  const { error } = await getSupabase()
     .from('trace_rules')
     .update({
       title,
@@ -42,7 +42,7 @@ async function updateRule(formData: FormData) {
 }
 
 async function getRule(id: string): Promise<TraceRule | null> {
-  const { data, error } = await supabase
+  const { data, error } = await getSupabase()
     .from('trace_rules')
     .select('*')
     .eq('id', id)
